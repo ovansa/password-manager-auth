@@ -35,7 +35,6 @@ app.use(helmet());
 // Webhooks need the exact raw body for provider signature verification.
 app.use('/api/webhooks', express.raw({ type: 'application/json' }), webhooksRouter);
 
-app.use(express.json({ limit: '10mb' }));
 
 // CORS must run before rate limiters so that 429 responses still include
 // Access-Control-Allow-Origin and are not blocked by the browser.
@@ -60,8 +59,14 @@ app.use(
       }
     },
     credentials: true,
+    exposedHeaders: ['Retry-After'],
   }),
 );
+
+// The report router owns its pre-parser quotas and small body limit. Mount it
+// before the general parser so large uploads cannot consume 10 MB per request.
+app.use('/api/site-report', siteReportRouter);
+app.use(express.json({ limit: '10mb' }));
 
 // Apply general limiter globally, excluding the OAuth relay poll route.
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -81,7 +86,6 @@ app.use('/api/license', licenseRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/config', configRouter);
 app.use('/api/waitlist', waitlistRouter);
-app.use('/api/site-report', siteReportRouter);
 
 // ── API docs (dev/staging only) ────────────────────────────────────────────
 // Swagger UI is mounted at /docs unless NODE_ENV is production. This keeps

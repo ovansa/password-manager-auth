@@ -23,6 +23,7 @@ const analytics_1 = __importDefault(require("./routes/analytics"));
 const config_1 = __importDefault(require("./routes/config"));
 const webhooks_1 = __importDefault(require("./routes/webhooks"));
 const waitlist_1 = __importDefault(require("./routes/waitlist"));
+const siteReport_1 = __importDefault(require("./routes/siteReport"));
 const app = (0, express_1.default)();
 exports.app = app;
 // Trust Railway/Render's reverse proxy so req.ip and rate limiters see the
@@ -32,7 +33,6 @@ app.set('trust proxy', 1);
 app.use((0, helmet_1.default)());
 // Webhooks need the exact raw body for provider signature verification.
 app.use('/api/webhooks', express_1.default.raw({ type: 'application/json' }), webhooks_1.default);
-app.use(express_1.default.json({ limit: '10mb' }));
 // CORS must run before rate limiters so that 429 responses still include
 // Access-Control-Allow-Origin and are not blocked by the browser.
 const allowedOrigins = [
@@ -53,7 +53,12 @@ app.use((0, cors_1.default)({
         }
     },
     credentials: true,
+    exposedHeaders: ['Retry-After'],
 }));
+// The report router owns its pre-parser quotas and small body limit. Mount it
+// before the general parser so large uploads cannot consume 10 MB per request.
+app.use('/api/site-report', siteReport_1.default);
+app.use(express_1.default.json({ limit: '10mb' }));
 // Apply general limiter globally, excluding the OAuth relay poll route.
 app.use((req, res, next) => {
     if (req.path === '/api/auth/google/code')

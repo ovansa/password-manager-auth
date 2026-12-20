@@ -140,4 +140,16 @@ router.post('/check-eligibility', rateLimiters_1.licenseLimiter, csrf_1.csrfProt
         res.status(500).json({ eligible: false });
     }
 });
+// Route: Health check for uptime monitoring — exercises Firestore
+// connectivity without mutating data or consuming a license key.
+router.get('/health', async (_req, res) => {
+    try {
+        await firebase_1.db.collection('license_keys').limit(1).get();
+        res.json({ status: 'ok', timestamp: (0, email_1.getCurrentTimestamp)() });
+    }
+    catch (error) {
+        logger_1.logger.error('subscription.health_error', error);
+        res.status(503).json({ status: 'unavailable', timestamp: (0, email_1.getCurrentTimestamp)() });
+    }
+});
 exports.default = router;

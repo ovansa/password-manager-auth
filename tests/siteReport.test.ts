@@ -1,3 +1,8 @@
+// Route behavior is tested separately from the real limiter in siteReportSecurity.test.ts.
+jest.mock('../src/middleware/siteReportProtection', () => ({
+  createSiteReportProtection: () => [(_req: unknown, _res: unknown, next: () => void) => next()],
+  FirestoreReportQuotaStore: jest.fn(),
+}));
 import request from 'supertest';
 import { app } from '../src/app';
 import { getMocks } from './getMocks';

@@ -149,9 +149,19 @@ router.post('/lemon-squeezy', async (req, res) => {
     try {
         const result = await firebase_1.db.runTransaction(async (tx) => {
             const eventRef = firebase_1.db.collection('webhook_events').doc(eventId);
+            const subscriptionRef = firebase_1.db.collection('subscriptions').doc(email);
+            // All reads must precede writes in a Firestore transaction.
             const eventDoc = await tx.get(eventRef);
             if (eventDoc.exists)
                 return { alreadyProcessed: true, licenseKey: null };
+            // Decide whether this purchaser already holds a live license.
+            // A renewal of a still-active subscription reuses the existing key
+            // (only the expiry is extended). But if their previous subscription
+            // had lapsed (cancelled/expired), a re-subscribe issues a fresh key.
+            const subscriptionDoc = await tx.get(subscriptionRef);
+            const hasActiveLicense = subscriptionDoc.exists &&
+                subscriptionDoc.data()?.['license_issued'] === true &&
+                subscriptionDoc.data()?.['status'] === 'active';
             const now = firebase_1.admin.firestore.FieldValue.serverTimestamp();
             const attrs = payload.data?.attributes ?? {};
             const sourceId = objectId ?? null;
@@ -185,7 +195,7 @@ router.post('/lemon-squeezy', async (req, res) => {
                     attrs['refunded'] === true
                     ? 'expired'
                     : 'active';
-            tx.set(firebase_1.db.collection('subscriptions').doc(email), {
+            tx.set(subscriptionRef, {
                 status: activeStatus,
                 plan,
                 expires_at: isSubscriptionEvent
@@ -199,6 +209,11 @@ router.post('/lemon-squeezy', async (req, res) => {
                 lemon_variant_id: variantId,
             }, { merge: true });
             if (activeStatus !== 'active') {
+                return { alreadyProcessed: false, licenseKey: null };
+            }
+            // Renewal of a still-active subscription (or a duplicate event for the
+            // same purchase): expiry was refreshed above, so don't mint a new key.
+            if (hasActiveLicense) {
                 return { alreadyProcessed: false, licenseKey: null };
             }
             const licenseKey = (0, license_1.generateLicenseKey)();
@@ -216,6 +231,8 @@ router.post('/lemon-squeezy', async (req, res) => {
                 source_event_id: eventId,
                 purchaser_email: email,
             });
+            // Mark the purchaser so future events renew rather than re-issue.
+            tx.set(subscriptionRef, { license_issued: true, license_key_hash: keyHash }, { merge: true });
             return { alreadyProcessed: false, licenseKey };
         });
         alreadyProcessed = result.alreadyProcessed;
